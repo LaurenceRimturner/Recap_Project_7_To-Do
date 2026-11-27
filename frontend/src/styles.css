@@ -280,3 +280,22 @@ h1 {
 .todo-title.done {
   color: var(--ui-dim);
 }
+
+/* Auth: login screen and the toolbar above the todo list */
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 1.5rem;
+}
+
+/* Output of "who am I?": cyan edge like the inputs */
+.me-output {
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  background-color: var(--ui-panel);
+  border-left: 3px solid var(--ui-cyan);
+  color: var(--ui-cyan);
+  font-size: 0.75rem;
+  overflow-x: auto;
+}
