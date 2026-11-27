@@ -15,8 +15,9 @@ Kurzfassung von `LERNNOTIZEN.md`, mit Fokus auf das **Warum**. Jeder Abschnitt h
 6. [Fehlerbehandlung](#6-fehlerbehandlung-issue-7)
 7. [Filter](#7-filter-issue-9)
 8. [Design / CSS](#8-design--css)
-9. [Typische Fehler](#9-typische-fehler)
-10. [Befehle & Prüfliste](#10-befehle--prüfliste)
+9. [Login mit GitHub](#9-login-mit-github-better-auth)
+10. [Typische Fehler](#10-typische-fehler)
+11. [Befehle & Prüfliste](#11-befehle--prüfliste)
 
 ---
 
@@ -643,7 +644,63 @@ import "./styles.css";
 
 ---
 
-## 9. Typische Fehler
+## 9. Login mit GitHub (Better Auth)
+
+### Wozu gibt es das überhaupt?
+
+Das Backend muss wissen, **wer** anfragt, sonst kann es nicht entscheiden, wem Daten gehören. Passwörter selbst zu speichern ist riskant und viel Arbeit. Beim Login mit GitHub prüft GitHub die Identität, deine App bekommt nur das Ergebnis. **Better Auth** übernimmt den Ablauf (Weiterleitung, Rückkehr, Cookie). Eine Datenbank ist nicht nötig: der Login steckt in einem verschlüsselten Cookie. Dafür vergisst der Server seine Nutzer beim Neustart.
+
+Der Ablauf: Klick auf "Login" → GitHub → zurück auf `/api/auth/callback/github` → Cookie gesetzt → `useSession()` liefert den Nutzer.
+
+### Backend
+
+```ts
+// auth.ts
+export const auth = betterAuth({
+  baseURL: process.env.BETTER_AUTH_URL,
+  secret: process.env.BETTER_AUTH_SECRET,
+  socialProviders: { github: { clientId: ..., clientSecret: ... } },
+});
+
+// app.ts
+app.all("/api/auth/*splat", toNodeHandler(auth));
+app.use(express.json());
+```
+
+| Detail | Warum |
+|---|---|
+| `import "./env"` als **erster** Import in `index.ts` | `auth.ts` liest `process.env` beim Import. ES-Module laufen in Importreihenfolge. Wird die `.env` später geladen, sind die Werte `undefined`: "OAuth provider requires clientId" |
+| `as string` an `clientId` | Beruhigt nur TypeScript. Fehlt die Variable, ist sie zur Laufzeit trotzdem leer |
+| Handler **vor** `express.json()` | Better Auth liest den Body selbst. Hat `express.json()` ihn schon verbraucht, fehlt er |
+| `getSession({ headers: fromNodeHeaders(request.headers) })` | Das Cookie steht in den Headern. Ohne sie sieht Better Auth keine Session |
+| `401` mit `{ "error": "Not logged in" }` | Gleiches Fehlerformat wie die restliche API |
+| Geheimnisse nur in `backend/.env` | `.gitignore` hält sie aus Git. Nie in Code, Prompt oder Commit |
+
+### Frontend
+
+| Baustein | Warum |
+|---|---|
+| `proxy: { "/api": "http://localhost:3001" }` | Die Auth-Anfragen gehen über Vites eigene Origin (5173), dafür braucht es kein CORS. Ohne Proxy antwortet Vite mit `index.html` (Status 200) und `session` ist nie `null` |
+| Auth-Aufrufe sind relativ (`/api/me`, `/api/auth/...`) | Der Proxy greift nur bei Pfaden mit `/api`. `fetch("/todos")` bleibt bei Vite hängen. Die Todos gehen weiter über `API_URL` direkt an 3001, dafür ist CORS aktiv |
+| `createAuthClient()` ohne `baseURL` | Ruft `/api/auth/...` auf dem Frontend-Origin auf, der Proxy leitet weiter |
+| `useSession()` → `data`, `isPending` | `data` ist `null` ohne Login. Erst `isPending` prüfen, sonst blitzt kurz der Login-Screen |
+| `signIn.social({ provider: "github", callbackURL: "/" })` | Schickt den Browser zu GitHub und danach zurück zur App |
+| `signOut()` + `setMe(null)` | Das Cookie wird gelöscht, die alte Antwort von "Who am I?" soll nicht stehen bleiben |
+| Frühe `return`s: `isPending`, `!session` | Wie bei Ladefehlern (Abschnitt 6): ein Bildschirm pro Zustand |
+| `.auth-actions`, `.me-output` | Eigene Klassen für Button-Leiste und Ausgabe, Optik wie der Rest (Abschnitt 8) |
+
+### Prüfen
+
+1. Netzwerk-Tab: `get-session` geht an Port 5173 und liefert `null` oder ein Objekt, **kein HTML**.
+2. Ausgeloggt: Login-Screen. "Who am I?" zeigt `{ "error": "Not logged in" }`.
+3. Login, danach "Who am I?": dein GitHub-Nutzer.
+4. Backend neu starten, ausloggen, einloggen: die `id` ist neu (kein Datenbank-Speicher).
+
+> **Offen:** `useSWR` lädt die Todos auch ohne Login, die Todo-Routen sind noch nicht geschützt. `.env.example` nennt die neuen Variablen noch nicht.
+
+---
+
+## 10. Typische Fehler
 
 | Fehler | Richtig | Warum |
 |---|---|---|
@@ -665,12 +722,15 @@ import "./styles.css";
 | Text "nicht gelöscht" beim Speichern | Meldung passend zur Aktion | Copy-Paste |
 | Delete-Button beim Aufräumen in den Edit-Zweig gerutscht | Bewusst entscheiden, in welchem Zweig er steht | Das Issue will einen Button an jedem Todo |
 | `lucide` installiert | `lucide-react`, im Ordner `frontend/` | `lucide` ist die Vanilla-Variante, für React gibt es ein eigenes Paket |
+| Kein Proxy in `vite.config.ts`: `get-session` liefert HTML | `proxy: { "/api": "http://localhost:3001" }` | Vite antwortet mit `index.html` (200), `session` ist nie `null` |
+| `fetch("/todos")` ohne `/api` und ohne `API_URL` | `fetch("/api/todos")` oder `API_URL + "/todos"` | Der Proxy greift nur bei Pfaden mit `/api`, sonst antwortet Vite |
+| `.env` erst in `db.ts` geladen | `import "./env"` als erster Import | `auth.ts` liest `process.env` beim Import, sonst: "OAuth provider requires clientId" |
 
 > **Merke:** `npm run check` prüft nur Typen. Alles, was gleiche Typen vertauscht (`string` für `string`), findet nur der Test im Browser.
 
 ---
 
-## 10. Befehle & Prüfliste
+## 11. Befehle & Prüfliste
 
 ### Wozu gibt es das überhaupt?
 

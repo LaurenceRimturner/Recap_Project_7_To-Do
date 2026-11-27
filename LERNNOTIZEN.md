@@ -14,6 +14,7 @@ Stack: Express 5 + MongoDB (`backend/`), React 19 + SWR (`frontend/`).
 | 7 | Loading, Error and Empty States | ✅ |
 | 8 | Hand Over | ⬜ |
 | 9 | Bonus: Filter | ✅ |
+| – | GitHub-Login (Branch `feature/github-auth`) | ⬜ |
 
 Regeln aus `CLAUDE.md`: pro Issue ein Branch, nur das tun, was das Issue verlangt, alle API-Aufrufe in `frontend/src/api.ts`, `any` ist verboten, Routen rufen das Mongoose-Modell direkt auf.
 
@@ -776,6 +777,129 @@ Die Liste ist ein CSS-Grid mit drei Karten pro Reihe (`grid-template-columns: re
 - Ein Button, der nur ein Icon zeigt, braucht ein `aria-label`. Das gilt auch für den neuen Add-Button.
 - Jeder Button hat jetzt `type="button"`, nur der Submit-Button im Formular nicht.
 - `npm run check` und `npm run build` prüfen keine Optik. Aussehen, Fokus und schmale Breite (~375px) prüft nur der Browser.
+
+---
+
+## Auth: Login mit GitHub (Better Auth)
+
+**Ziel:** Nutzer melden sich mit GitHub an. Das Backend weiß, wer anfragt (`GET /api/me`), das Frontend zeigt je nach Login einen anderen Bildschirm. Branch `feature/github-auth`, kein Issue. Nur der Login: die Todo-Routen sind noch **nicht** geschützt.
+
+**Einmalig:** eine eigene GitHub OAuth App anlegen, Callback-URL `http://localhost:5173/api/auth/callback/github`. In `backend/.env` kommen `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BETTER_AUTH_SECRET` und `BETTER_AUTH_URL`. Die Datei wird nie committet.
+
+### Backend
+
+`backend/src/auth.ts`: der ganze Login in einer Datei. Es gibt keine Datenbank, Better Auth hält den Login in einem verschlüsselten Cookie.
+
+```ts
+export const auth = betterAuth({
+  baseURL: process.env.BETTER_AUTH_URL,
+  secret: process.env.BETTER_AUTH_SECRET,
+  socialProviders: {
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID as string,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET as string,
+    },
+  },
+});
+```
+
+`backend/src/env.ts` lädt die `.env` und ist der **erste** Import in `index.ts`.
+
+```ts
+import "./env";
+import { app } from "./app";
+import { connectToDatabase } from "./db";
+```
+
+`backend/src/app.ts`: Better Auth antwortet auf alles unter `/api/auth`, dazu kommt eine eigene Route "Wer bin ich?".
+
+```ts
+app.all("/api/auth/*splat", toNodeHandler(auth));
+app.use(express.json());
+
+app.get("/api/me", async (request, response) => {
+  const session = await auth.api.getSession({
+    headers: fromNodeHeaders(request.headers),
+  });
+  if (!session) {
+    response.status(401).json({ error: "Not logged in" });
+    return;
+  }
+  response.json(session.user);
+});
+```
+
+**Merke:**
+- `auth.ts` liest `process.env` **beim Import**. Die `.env` muss also vorher geladen sein, sonst ist `clientId` leer: "OAuth provider requires clientId".
+- ES-Module laufen in der Reihenfolge der Imports. Darum steht `import "./env"` ganz oben, nicht erst in `db.ts`.
+- `as string` beruhigt nur TypeScript. Fehlt die Variable, ist sie zur Laufzeit trotzdem `undefined`.
+- Der Better-Auth-Handler steht **vor** `express.json()`. Er liest den Body selbst.
+- Das Cookie steckt in den Headern. Darum `fromNodeHeaders(request.headers)` an `getSession`.
+- Ohne Login antwortet `/api/me` mit `401` und dem Fehlerformat `{ "error": "..." }`.
+- Ohne Datenbank vergisst der Server seine Nutzer beim Neustart.
+- CORS bleibt aktiv (`app.use(cors({ origin: process.env.CORS_ORIGIN ?? "http://localhost:5173" }))`), weil die Todos direkt an Port 3001 gehen. Nie `*`.
+
+### Frontend
+
+`vite.config.ts` leitet `/api` an das Backend weiter.
+
+```ts
+proxy: {
+  "/api": "http://localhost:3001",
+},
+```
+
+`frontend/src/auth-client.ts`:
+
+```ts
+export const authClient = createAuthClient();
+```
+
+`App.tsx`: Login-Zustand, Aktionen und die frühen `return`s.
+
+```tsx
+const { data: session, isPending } = authClient.useSession();
+const [me, setMe] = useState<unknown>(null);
+
+function login() {
+  authClient.signIn.social({ provider: "github", callbackURL: "/" });
+}
+function logout() {
+  authClient.signOut();
+  setMe(null);
+}
+
+async function WhoAmI() {
+  const response = await fetch("/api/me");
+  setMe(await response.json());
+}
+
+if (isPending) return (/* status-line "> is loading..." */);
+if (!session) return (/* h1 "Login to Continue", Login, Who am I? */);
+```
+
+`api.ts` bleibt bei `API_URL` (`http://localhost:3001/api`): die Todos gehen direkt ans Backend, nur der Login läuft über den Proxy.
+
+**Merke:**
+- `createAuthClient()` ohne `baseURL` ruft `/api/auth/...` auf dem **Frontend-Origin** (5173) auf. Der Proxy bringt die Anfrage zum Backend.
+- Ohne Proxy antwortet Vite mit der `index.html` (Status 200). Das ist kein `null`, also ist `session` immer truthy und der Login-Screen erscheint nie.
+- Der Proxy greift nur bei Pfaden, die mit `/api` beginnen. `fetch("/todos")` geht an Vite, nicht ans Backend.
+- Es gibt zwei Wege zum Backend: `/api/me` und `/api/auth/...` sind relativ und laufen über den Proxy (eine Origin, kein CORS nötig). Die Todos laufen über `API_URL` direkt an 3001 und brauchen CORS.
+- `useSession()` liefert `data: null`, wenn niemand eingeloggt ist. `isPending` zuerst prüfen, sonst blitzt kurz der Login-Screen.
+- `useSWR` steht **vor** den frühen `return`s, darum lädt es auch ohne Login. Das gehört zum offenen Punkt "Todos schützen".
+- `signIn.social` schickt den Browser zu GitHub und danach zurück zu `callbackURL`.
+- Styling: `.auth-actions` für die Button-Leiste, `.me-output` für die Antwort von "Who am I?" (cyan Kante wie die Eingabefelder).
+- Im Netzwerk-Tab prüfen: `get-session` geht an 5173 und liefert `null` (ausgeloggt) oder ein Objekt, nie HTML.
+
+### Fehler, die uns passiert sind
+
+| Fehler | Richtig |
+|---|---|
+| Kein Proxy: `get-session` liefert HTML, `session` ist nie `null` | `proxy: { "/api": "http://localhost:3001" }` in `vite.config.ts` |
+| `fetch("/todos")` ohne `/api` und ohne `API_URL` | `fetch("/api/todos")` über den Proxy oder `API_URL + "/todos"` direkt, sonst landet die Anfrage bei Vite |
+| `.env` erst in `db.ts` geladen, `auth.ts` liest davor: "OAuth provider requires clientId" | `import "./env"` als erster Import in `index.ts` |
+| `auth.ts` und `server.ts` in `backend/` statt `backend/src/`, das laufende Backend kennt `/api/auth` nicht | Dateien nach `backend/src/`, Routen in `app.ts` einhängen |
+| Doppeltes `process.loadEnvFile()` in `app.ts` und `env.ts` | Nur `env.ts` lädt die `.env` |
 
 ---
 

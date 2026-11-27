@@ -3,9 +3,8 @@ import type { Todo, Filter } from "./types";
 // Put all functions that talk to the API here (fetcher for `useSWR`, create, update, delete),
 // so that your components never call `fetch` themselves.
 
-// export const API_URL: string =
-//   import.meta.env.VITE_API_URL ?? "http://localhost:3001/api";
-
+export const API_URL: string =
+  import.meta.env.VITE_API_URL ?? "http://localhost:3001/api";
 export const fetchTodos = async (filter: Filter): Promise<Todo[]> => {
   let query = "";
   if (filter === "open") {
@@ -14,7 +13,7 @@ export const fetchTodos = async (filter: Filter): Promise<Todo[]> => {
   if (filter === "done") {
     query = "?done=true";
   }
-  const response = await fetch("/api/todos" + `${query}`);
+  const response = await fetch(API_URL + "/todos" + `${query}`);
   if (!response.ok) {
     throw new Error("Todos konnten nicht geladen werden");
   }
@@ -22,7 +21,7 @@ export const fetchTodos = async (filter: Filter): Promise<Todo[]> => {
 };
 
 export const createTodo = async (title: string): Promise<Todo> => {
-  const response = await fetch("/api/todos", {
+  const response = await fetch(API_URL + "/todos", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title }),
@@ -37,7 +36,7 @@ export const editTodo = async (
   title: string,
   done: boolean
 ): Promise<Todo> => {
-  const response = await fetch(`/api/todos/${id}`, {
+  const response = await fetch(`${API_URL}/todos/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title, done }),
@@ -49,7 +48,7 @@ export const editTodo = async (
 };
 
 export const deleteTodo = async (id: string) => {
-  const response = await fetch(`/api/todos/${id}`, {
+  const response = await fetch(`${API_URL}/todos/${id}`, {
     method: "DELETE",
   });
   if (!response.ok) {
