@@ -625,10 +625,10 @@ Die Callback-URL muss bei GitHub **genau** so stimmen, sonst bricht der Login ab
 
 ```bash
 cd backend
-npm i better-auth mongodb
+npm i better-auth
 ```
 
-`better-auth` ist die Login-Bibliothek. `mongodb` ist der native MongoDB-Treiber, den Better Auth für seine eigenen Daten braucht (Mongoose kann es nicht).
+`better-auth` ist die Login-Bibliothek. Der native MongoDB-Treiber (`mongodb`), den Better Auth für seine eigenen Daten braucht, ist **schon da**: Mongoose bringt ihn mit. Du musst ihn nicht extra installieren.
 
 ### Schritt 3: Die Secrets in `backend/.env`
 
