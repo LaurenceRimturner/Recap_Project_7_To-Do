@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { todoModel, toTodo } from "../models/Todo";
 import { NewTodo } from "../types";
+import { requireAuth } from "../middleware/auth";
 
 export const todosRouter = Router();
 
@@ -13,9 +14,12 @@ export const todosRouter = Router();
 //
 // The contract is in docs/api-contract.md at the root of the project.
 
+todosRouter.use(requireAuth);
+
 todosRouter.get("/", async (request, response) => {
+  const owner = response.locals.userId as string;
   const done = request.query.done;
-  const filter: { done?: boolean } = {};
+  const filter: { done?: boolean; owner: string } = { owner };
   if (done === "true") {
     filter.done = true;
   }
@@ -27,14 +31,18 @@ todosRouter.get("/", async (request, response) => {
 });
 
 todosRouter.post("/", async (request, response) => {
-  const newTodo = await todoModel.create(request.body);
+  const owner = response.locals.userId as string;
+
+  const newTodo = await todoModel.create({ ...request.body, owner });
   response.status(201).json(toTodo(newTodo));
 });
 
 todosRouter.put("/:id", async (request, response) => {
-  const editTodo = await todoModel.findByIdAndUpdate(
-    request.params.id,
-    request.body as NewTodo,
+  const owner = response.locals.userId as string;
+  const { title, done } = request.body;
+  const editTodo = await todoModel.findOneAndUpdate(
+    { _id: request.params.id, owner },
+    { title, done },
     {
       returnDocument: "after",
       runValidators: true,
@@ -48,7 +56,12 @@ todosRouter.put("/:id", async (request, response) => {
 });
 
 todosRouter.delete("/:id", async (request, response) => {
-  const deleteTodo = await todoModel.findByIdAndDelete(request.params.id);
+  const owner = response.locals.userId as string;
+
+  const deleteTodo = await todoModel.findOneAndDelete({
+    _id: request.params.id,
+    owner,
+  });
   if (!deleteTodo) {
     return response.status(404).json({ error: "Todo not found" });
   }

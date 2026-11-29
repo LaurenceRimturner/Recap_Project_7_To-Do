@@ -70,6 +70,19 @@ h1 {
   animation: blink 1s steps(1) infinite;
 }
 
+/* Login hint is a yellow h1: black, larger type and no blinking cursor, so it stays readable */
+h1.status-line {
+  display: block;
+  color: var(--ui-bg);
+  font-size: 1rem;
+  letter-spacing: 0.15em;
+  line-height: 1.5;
+}
+
+h1.status-line::after {
+  content: none;
+}
+
 @keyframes blink {
   50% {
     opacity: 0;
@@ -279,4 +292,23 @@ h1 {
 .todo-item:has(.todo-title.done)::before,
 .todo-title.done {
   color: var(--ui-dim);
+}
+
+/* Auth: login screen and the toolbar above the todo list */
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 1.5rem;
+}
+
+/* Output of "who am I?": cyan edge like the inputs */
+.me-output {
+  margin-bottom: 1.5rem;
+  padding: 0.75rem 1rem;
+  background-color: var(--ui-panel);
+  border-left: 3px solid var(--ui-cyan);
+  color: var(--ui-cyan);
+  font-size: 0.75rem;
+  overflow-x: auto;
 }

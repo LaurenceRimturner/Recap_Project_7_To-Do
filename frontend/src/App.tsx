@@ -4,15 +4,19 @@ import { useState } from "react";
 import Form from "./components/Form/Form";
 import { SquarePen, Trash, Save, X } from "lucide-react";
 import type { Filter } from "./types";
+import { authClient } from "./auth-client";
 
 export default function App() {
+  const { data: session, isPending } = authClient.useSession();
+  const [me, setMe] = useState<unknown>(null);
+
   const [filter, setFilter] = useState<Filter>("all");
   const {
     data: todos,
     error,
     isLoading,
     mutate: retry,
-  } = useSWR([`todos`, filter], ([, currentFilter]) =>
+  } = useSWR(session ? [`todos`, filter] : null, ([, currentFilter]) =>
     fetchTodos(currentFilter)
   );
   const [newTodoTitle, setNewTodoTitle] = useState("");
@@ -20,6 +24,42 @@ export default function App() {
   const [editingTitle, setEditingTitle] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState("");
 
+  function login() {
+    authClient.signIn.social({ provider: "github", callbackURL: "/" });
+  }
+  function logout() {
+    authClient.signOut();
+    setMe(null);
+  }
+
+  async function WhoAmI() {
+    const response = await fetch("/api/me");
+    setMe(await response.json());
+  }
+  
+  if (isPending)
+    return (
+      <main>
+        <p className="status-line">&gt; is loading...</p>
+      </main>
+    );
+  if (!session)
+    return (
+      <main>
+        <h1 className="status-line">Log in with GitHub to see your todos.</h1>
+        <div className="auth-actions">
+          <button className="btn btn-accent" onClick={login}>
+            Login
+          </button>
+          <button className="btn" onClick={WhoAmI}>
+            Who am I?
+          </button>
+        </div>
+        {me !== null && (
+          <pre className="me-output">{JSON.stringify(me, null, 2)}</pre>
+        )}
+      </main>
+    );
   if (isLoading)
     return (
       <main>
@@ -57,6 +97,17 @@ export default function App() {
 
   return (
     <main>
+      <div className="auth-actions">
+        <button className="btn btn-sm" onClick={WhoAmI}>
+          Ask the backend: who am I?
+        </button>
+        <button className="btn btn-sm btn-outline-danger" onClick={logout}>
+          Log out
+        </button>
+      </div>
+      {me !== null && (
+        <pre className="me-output">{JSON.stringify(me, null, 2)}</pre>
+      )}
       <h1>
         Todos
         <span className="count">{String(todos.length).padStart(2, "0")}</span>
