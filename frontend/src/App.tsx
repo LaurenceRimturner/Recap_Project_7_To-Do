@@ -1,15 +1,15 @@
 import useSWR from "swr";
 import { editTodo, fetchTodos, deleteTodo } from "./api";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Form from "./components/Form/Form";
 import { SquarePen, Trash, Save, X } from "lucide-react";
-import type { Filter } from "./types";
+import type { Filter, Me, User } from "./types";
 import { authClient } from "./auth-client";
 
 export default function App() {
   const { data: session, isPending } = authClient.useSession();
-  const [me, setMe] = useState<unknown>(null);
-
+  const [me, setMe] = useState<Me | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const {
     data: todos,
@@ -24,6 +24,16 @@ export default function App() {
   const [editingTitle, setEditingTitle] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState("");
 
+  useEffect(() => {
+    if (!session) return;
+    fetch("/api/me")
+      .then((response) => response.json())
+      .then(setMe);
+    fetch("/api/users")
+      .then((response) => response.json())
+      .then(setUsers);
+  }, [session?.user.id]);
+
   function login() {
     authClient.signIn.social({ provider: "github", callbackURL: "/" });
   }
@@ -36,7 +46,7 @@ export default function App() {
     const response = await fetch("/api/me");
     setMe(await response.json());
   }
-  
+
   if (isPending)
     return (
       <main>
@@ -97,6 +107,29 @@ export default function App() {
 
   return (
     <main>
+      <div className="profile-card">
+        {session.user.image ? (
+          <img
+            className="profile-avatar"
+            src={session.user.image}
+            alt={`Avatar von ${session.user.name}`}
+          />
+        ) : (
+          <span
+            className="profile-avatar profile-avatar-fallback"
+            aria-hidden="true"
+          >
+            {session.user.name.charAt(0).toUpperCase()}
+          </span>
+        )}
+        <span className="profile-name">{session.user.name}</span>
+      </div>
+      {/* <ul>
+        <p>List of Users</p>
+        {users.map((user) => (
+          <li key={user.name}>{user.name}</li>
+        ))}
+      </ul> */}
       <div className="auth-actions">
         <button className="btn btn-sm" onClick={WhoAmI}>
           Ask the backend: who am I?

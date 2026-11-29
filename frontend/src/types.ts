@@ -16,3 +16,11 @@ export type FormProps = {
 };
 
 export type Filter = "all" | "open" | "done";
+
+export type Me = {
+  name: string;
+  email: string;
+  image: string;
+  createdAt: string;
+};
+export type User = { name: string; image: string };

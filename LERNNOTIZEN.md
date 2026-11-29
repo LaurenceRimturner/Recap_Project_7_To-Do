@@ -15,8 +15,11 @@ Stack: Express 5 + MongoDB (`backend/`), React 19 + SWR (`frontend/`).
 | 8 | Hand Over | ⬜ |
 | 9 | Bonus: Filter | ✅ |
 | – | GitHub-Login (Branch `feature/github-auth`) | ⬜ |
+| – | Challenge 2: Eigene Todos (Branch `feature/own-todos`, PR #21) | 🔄 PR offen, Zwei-User-Test fehlt |
 
 Regeln aus `CLAUDE.md`: pro Issue ein Branch, nur das tun, was das Issue verlangt, alle API-Aufrufe in `frontend/src/api.ts`, `any` ist verboten, Routen rufen das Mongoose-Modell direkt auf.
+
+**Stand der Todo-Routen:** Seit Challenge 2 braucht jede Route einen Login und filtert nach `owner`. Die Codebeispiele bei den Issues 2 bis 9 zeigen den Stand **davor**. Der aktuelle Code steht im Abschnitt "Challenge 2: Eigene Todos".
 
 ---
 
@@ -782,7 +785,7 @@ Die Liste ist ein CSS-Grid mit drei Karten pro Reihe (`grid-template-columns: re
 
 ## Auth: Login mit GitHub (Better Auth)
 
-**Ziel:** Nutzer melden sich mit GitHub an. Das Backend weiß, wer anfragt (`GET /api/me`), das Frontend zeigt je nach Login einen anderen Bildschirm. Branch `feature/github-auth`, kein Issue. Nur der Login: die Todo-Routen sind noch **nicht** geschützt.
+**Ziel:** Nutzer melden sich mit GitHub an. Das Backend weiß, wer anfragt (`GET /api/me`), das Frontend zeigt je nach Login einen anderen Bildschirm. Branch `feature/github-auth`, kein Issue. Dieser Abschnitt beschreibt den reinen Login. Die Todo-Routen wurden erst danach in Challenge 2 geschützt.
 
 **Einmalig:** eine eigene GitHub OAuth App anlegen, Callback-URL `http://localhost:5173/api/auth/callback/github`. In `backend/.env` kommen `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BETTER_AUTH_SECRET` und `BETTER_AUTH_URL`. Die Datei wird nie committet.
 
@@ -878,7 +881,7 @@ if (isPending) return (/* status-line "> is loading..." */);
 if (!session) return (/* h1 "Login to Continue", Login, Who am I? */);
 ```
 
-`api.ts` bleibt bei `API_URL` (`http://localhost:3001/api`): die Todos gehen direkt ans Backend, nur der Login läuft über den Proxy.
+`api.ts` hatte hier noch `API_URL` mit `http://localhost:3001/api`: die Todos gingen direkt ans Backend, nur der Login lief über den Proxy. Das ist seit Challenge 2 anders (siehe dort).
 
 **Merke:**
 - `createAuthClient()` ohne `baseURL` ruft `/api/auth/...` auf dem **Frontend-Origin** (5173) auf. Der Proxy bringt die Anfrage zum Backend.
@@ -886,7 +889,7 @@ if (!session) return (/* h1 "Login to Continue", Login, Who am I? */);
 - Der Proxy greift nur bei Pfaden, die mit `/api` beginnen. `fetch("/todos")` geht an Vite, nicht ans Backend.
 - Es gibt zwei Wege zum Backend: `/api/me` und `/api/auth/...` sind relativ und laufen über den Proxy (eine Origin, kein CORS nötig). Die Todos laufen über `API_URL` direkt an 3001 und brauchen CORS.
 - `useSession()` liefert `data: null`, wenn niemand eingeloggt ist. `isPending` zuerst prüfen, sonst blitzt kurz der Login-Screen.
-- `useSWR` steht **vor** den frühen `return`s, darum lädt es auch ohne Login. Das gehört zum offenen Punkt "Todos schützen".
+- `useSWR` steht **vor** den frühen `return`s, darum lud es hier auch ohne Login. In Challenge 2 ist das behoben: ohne `session` ist der Schlüssel `null`.
 - `signIn.social` schickt den Browser zu GitHub und danach zurück zu `callbackURL`.
 - Styling: `.auth-actions` für die Button-Leiste, `.me-output` für die Antwort von "Who am I?" (cyan Kante wie die Eingabefelder).
 - Im Netzwerk-Tab prüfen: `get-session` geht an 5173 und liefert `null` (ausgeloggt) oder ein Objekt, nie HTML.
@@ -900,6 +903,219 @@ if (!session) return (/* h1 "Login to Continue", Login, Who am I? */);
 | `.env` erst in `db.ts` geladen, `auth.ts` liest davor: "OAuth provider requires clientId" | `import "./env"` als erster Import in `index.ts` |
 | `auth.ts` und `server.ts` in `backend/` statt `backend/src/`, das laufende Backend kennt `/api/auth` nicht | Dateien nach `backend/src/`, Routen in `app.ts` einhängen |
 | Doppeltes `process.loadEnvFile()` in `app.ts` und `env.ts` | Nur `env.ts` lädt die `.env` |
+
+---
+
+## Challenge 2: Eigene Todos
+
+**Ziel:** Jeder User sieht und ändert nur seine eigenen Todos. Branch `feature/own-todos`, PR #21.
+
+Anforderungen: Alle Todo-Routen brauchen einen Login. Jedes Todo hat einen `owner`. `GET`, `PUT` und `DELETE` sehen nur eigene Todos, ein fremdes Todo ist ein 404. Die Seite lädt Todos nur mit Login. `docs/api-contract.md` wird angepasst.
+
+### Backend
+
+`backend/src/middleware/auth.ts`: legt die User-Id für die Routen ab.
+
+```ts
+export const requireAuth: RequestHandler = async (request, response, next) => {
+  const session = await auth.api.getSession({
+    headers: fromNodeHeaders(request.headers),
+  });
+  if (!session) {
+    response.status(401).json({ error: "Not logged in" });
+    return;
+  }
+  response.locals.userId = session.user.id;
+  next();
+};
+```
+
+`backend/src/models/Todo.ts`: ein neues Feld im Schema. `toTodo` schickt `owner` nicht mit.
+
+```ts
+export const todoSchema = new Schema<NewTodo>({
+  title: { type: String, required: true, trim: true },
+  done: { type: Boolean, default: false },
+  owner: { type: String, required: true },
+});
+```
+
+`backend/src/routes/todos.ts`: Login für alle Routen, Besitzer in jeder Route.
+
+```ts
+todosRouter.use(requireAuth);
+
+todosRouter.get("/", async (request, response) => {
+  const owner = response.locals.userId as string;
+  const done = request.query.done;
+  const filter: { done?: boolean; owner: string } = { owner };
+  // ... done-Filter wie in Issue 9
+  const todos = await todoModel.find(filter);
+  response.json(todos.map(toTodo));
+});
+
+todosRouter.post("/", async (request, response) => {
+  const owner = response.locals.userId as string;
+
+  const newTodo = await todoModel.create({ ...request.body, owner });
+  response.status(201).json(toTodo(newTodo));
+});
+
+todosRouter.put("/:id", async (request, response) => {
+  const owner = response.locals.userId as string;
+  const { title, done } = request.body;
+  const editTodo = await todoModel.findOneAndUpdate(
+    { _id: request.params.id, owner },
+    { title, done },
+    {
+      returnDocument: "after",
+      runValidators: true,
+    }
+  );
+  if (!editTodo) {
+    return response.status(404).json({ error: "Todo not found" });
+  }
+
+  response.status(200).json(toTodo(editTodo));
+});
+
+todosRouter.delete("/:id", async (request, response) => {
+  const owner = response.locals.userId as string;
+
+  const deleteTodo = await todoModel.findOneAndDelete({
+    _id: request.params.id,
+    owner,
+  });
+  if (!deleteTodo) {
+    return response.status(404).json({ error: "Todo not found" });
+  }
+
+  response.status(204).send();
+});
+```
+
+### Frontend
+
+`App.tsx`: ohne Login ist der Schlüssel `null`, SWR lädt dann nichts. Der Hinweis steht im Login-Screen.
+
+```tsx
+} = useSWR(session ? [`todos`, filter] : null, ([, currentFilter]) =>
+  fetchTodos(currentFilter)
+);
+
+<h1 className="status-line">Log in with GitHub to see your todos.</h1>
+```
+
+`api.ts`: die Todos gehen jetzt wie der Login über den Proxy.
+
+```ts
+export const API_URL: string = import.meta.env.VITE_API_URL ?? "/api";
+```
+
+`styles.css`: der Hinweis ist ein `<h1>` (gelber Balken). `.status-line` macht die Schrift cyan, das war auf Gelb kaum lesbar. Darum die Regel `h1.status-line` mit schwarzer Schrift und ohne blinkenden Cursor.
+
+### Vertrag
+
+`docs/api-contract.md` hat drei neue Punkte: Login nötig (401 `Not logged in`), nur eigene Todos (`owner` kommt aus der Session, nicht aus dem Body, und steht nicht in der Antwort), fremdes Todo gibt 404 wie eine unbekannte Id.
+
+**Merke:**
+- `todosRouter.use(requireAuth)` gilt nur für Routen, die **darunter** stehen. Express arbeitet von oben nach unten.
+- `requireAuth` schreibt in `response.locals`, die Route liest dort. So kommen Daten von einer Middleware zur Route.
+- `owner` kommt **nur** aus der Session. Im POST steht `owner` hinter `...request.body`, damit es einen falschen Wert aus dem Body überschreibt.
+- Im PUT nur `title` und `done` herausnehmen. Würde man den ganzen Body übergeben, könnte ein User `owner` ändern und sein Todo verschenken.
+- `findOneAndUpdate` hat drei Argumente: Filter, Änderung, Optionen. `findOneAndDelete` hat nur den Filter.
+- Der Filter `{ _id, owner }` findet bei einem fremden Todo nichts (`null`), darum greift das bestehende `if (!editTodo)` und es kommt 404.
+- **Warum 404 und nicht 403?** Ein 403 verrät, dass es das Todo gibt. Damit könnte man Ids ausprobieren. Ein 404 sieht aus wie eine unbekannte Id.
+- SWR lädt nicht, wenn der Schlüssel `null` ist.
+- `toTodo` lässt `owner` weg, wie `_id` und `__v`.
+- Alte Todos ohne `owner` erscheinen nicht mehr. Sie liegen weiter in der Datenbank.
+
+### Fehler, die uns passiert sind
+
+| Fehler | Richtig |
+|---|---|
+| Schema-Variable in `owner` umbenannt | `owner` ist ein **Feld** im Schema, wie `title` und `done` |
+| `use(requireAuth)` stand nach dem GET | vor **allen** Routen |
+| Beim Umbauen auf `findOneAndUpdate` den Body gelöscht, die Optionen rutschten an seine Stelle | drei getrennte Argumente: Filter, Änderung, Optionen. `npm run typecheck` merkt das nicht |
+| `request.body as NewTodo` in die Klammern des Filters geschrieben | der Body ist ein eigenes zweites Argument. Der Typecheck meldet `',' expected` |
+| `response.body` statt `request.body` | der Body kommt mit der Anfrage |
+| Ganzer Body im PUT | nur `title` und `done`, sonst ist `owner` änderbar |
+| Todos "konnten nicht geladen werden": `fetch` ging direkt an `localhost:3001`, dort kommt das Cookie nicht mit | `API_URL` auf `/api`, der Vite-Proxy macht eine Origin daraus |
+| `VITE_API_URL=http://localhost:3001/api` in `frontend/.env` überschrieb den Standardwert in `api.ts` | `frontend/.env` auf `/api` setzen und das Frontend **neu starten**, Vite liest die Datei nur beim Start |
+| Hinweistext cyan auf gelbem `<h1>`, kaum lesbar | eigene Regel `h1.status-line` |
+
+### Geprüft
+
+- `npm run typecheck` (Backend) und `npm run check` (Frontend) laufen ohne Fehler.
+- Login auf der Render-Seite funktioniert (vom User bestätigt).
+- **Nicht geprüft:** der Test mit zwei Usern (A1/A2, B1, Compass mit zwei verschiedenen `owner`, Bruno ohne Cookie gibt 401). Der Stand bleibt auf 🔄, bis das erledigt ist und der PR gemergt wurde.
+
+---
+
+## OAuth: Aufarbeitung
+
+**Idee:** Die App speichert keine Passwörter. **GitHub** bestätigt, wer der User ist. Die Beteiligten:
+- der **User** mit seinem Browser
+- die **App** (Frontend und Backend), bei OAuth der *Client*
+- **GitHub**, der die Identität bestätigt
+
+### Der Ablauf (Authorization Code Flow)
+
+1. Klick auf Login: `authClient.signIn.social({ provider: "github", callbackURL: "/" })` schickt den Browser zu GitHub, mit Client-ID, Callback-URL und einem Zufallswert (`state`).
+2. Der User meldet sich **bei GitHub** an und erlaubt den Zugriff. Das Passwort sieht die App nie.
+3. GitHub schickt den Browser zurück an `/api/auth/callback/github?code=...&state=...`. Der **Code** ist einmalig und noch kein Login.
+4. Das **Backend** tauscht den Code gegen ein Token. Es nutzt dabei das Client Secret. Das passiert von Server zu Server.
+5. Das Backend holt das Profil von GitHub. Better Auth legt den User an oder findet ihn und erstellt eine **Session**.
+6. Der Browser bekommt das Cookie `better-auth.session_token` und geht zurück auf `/`.
+7. Bei jeder Anfrage schickt der Browser das Cookie. `requireAuth` ruft `auth.api.getSession` auf und legt `session.user.id` in `response.locals.userId`.
+
+### Warum so?
+
+- **Code statt Token in der URL:** Der Code läuft durch die Browser-Leiste und ist ohne das Secret wertlos. Das Token bleibt im Backend.
+- **Client Secret nur im Backend:** Wer es hat, kann sich als die App ausgeben.
+- **`state`:** schützt davor, dass jemand einen fremden Login-Rücksprung in den Browser schiebt (CSRF).
+- **Callback-URL:** muss bei GitHub **exakt** stimmen, sonst bricht der Login ab.
+
+### Drei Secrets, nicht verwechseln
+
+| Variable | Wofür |
+|---|---|
+| `GITHUB_CLIENT_ID` und `GITHUB_CLIENT_SECRET` | beweisen GitHub, dass das die App ist |
+| `BETTER_AUTH_SECRET` | signiert das **eigene** Session-Cookie, hat mit GitHub nichts zu tun |
+| `MONGODB_URI` | Zugang zur Datenbank |
+
+### Authentifizierung und Autorisierung
+
+- **Wer bist du?** OAuth mit GitHub und die Session (Login).
+- **Was darfst du?** Das regelt die App selbst: `owner` im Schema und der Filter `{ _id, owner }`.
+
+---
+
+## Deployment auf Render: Login mit Cookie
+
+**Ziel:** Frontend (Static Site) und Backend (Web Service) laufen auf Render, der GitHub-Login funktioniert.
+
+**Problem:** Beide haben eigene Adressen. Ein Cookie, das auf der Frontend-Adresse gilt, wird bei einem Aufruf an die Backend-Adresse nicht mitgeschickt. Lokal löst das der Vite-Proxy, auf Render gibt es ihn nicht.
+
+**Lösung:** Eine Regel auf der Static Site macht aus beiden eine Adresse.
+- Static Site, **Redirects/Rewrites**: Source `/api/*`, Destination `https://recap-project-7-to-do-api.onrender.com/api/*`, Action **Rewrite** (nicht Redirect).
+- Frontend-Environment: `VITE_API_URL` auf `/api`. Danach neu bauen (Clear build cache & deploy), weil Vite die Variable nur beim Build liest.
+- Backend-Environment: `BETTER_AUTH_URL` ist die Adresse des **Frontends** (`https://recap-project-7-to-do.onrender.com`), nicht die vom Backend. Der Browser ruft den Login über das Frontend auf.
+- Backend-Environment: `BETTER_AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `MONGODB_URI`. Die `.env` liegt nicht im Repo und damit nicht auf Render.
+- Bei GitHub eine **zweite OAuth-App** nur für Render, mit Callback `https://recap-project-7-to-do.onrender.com/api/auth/callback/github`. Die lokale App behält `http://localhost:5173/api/auth/callback/github`.
+
+**Merke:**
+- Ohne `BETTER_AUTH_SECRET` stürzt Better Auth beim Start ab: `You are using the default secret`. Danach meldet Render `No open ports detected`, das ist nur die Folge.
+- Die Warnung `Base URL is not set` heißt: `BETTER_AUTH_URL` fehlt.
+- Secrets stehen nur in den Render-Einstellungen, nie im Chat, nie im Repo.
+- Render baut aus `main`. Neuer Code erscheint erst nach dem Merge.
+
+| Fehler | Richtig |
+|---|---|
+| Backend stürzt ab: `You are using the default secret` | `BETTER_AUTH_SECRET` in Render setzen |
+| Frontend ruft `/api/...` auf der eigenen Adresse auf, dort gibt es kein Backend | Rewrite-Regel auf der Static Site |
+| `VITE_API_URL` geändert, aber nicht neu gebaut | neu bauen, Vite liest die Variable beim Build |
+| Eine GitHub-App für lokal und Render | zwei Apps, jede mit eigener Callback-URL |
 
 ---
 
