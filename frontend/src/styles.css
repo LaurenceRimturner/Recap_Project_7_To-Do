@@ -302,6 +302,55 @@ h1.status-line::after {
   margin-bottom: 1.5rem;
 }
 
+/* Profile card: top right, round avatar with a yellow ring, chamfered like the rest */
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 1.5rem auto;
+  padding: 0.5rem 1rem 0.5rem 0.5rem;
+  background-color: var(--ui-panel);
+  border-left: 3px solid var(--ui-yellow);
+  clip-path: polygon(
+    var(--cut) 0,
+    100% 0,
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    0 100%,
+    0 var(--cut)
+  );
+}
+
+.profile-avatar {
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  border: 2px solid var(--ui-yellow);
+  object-fit: cover;
+}
+
+.profile-avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ui-panel-hover);
+  color: var(--ui-yellow);
+  font-weight: 700;
+}
+
+.profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 /* Output of "who am I?": cyan edge like the inputs */
 .me-output {
   margin-bottom: 1.5rem;
