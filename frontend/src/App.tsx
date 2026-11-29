@@ -16,7 +16,7 @@ export default function App() {
     error,
     isLoading,
     mutate: retry,
-  } = useSWR([`todos`, filter], ([, currentFilter]) =>
+  } = useSWR(session ? [`todos`, filter] : null, ([, currentFilter]) =>
     fetchTodos(currentFilter)
   );
   const [newTodoTitle, setNewTodoTitle] = useState("");
@@ -46,7 +46,7 @@ export default function App() {
   if (!session)
     return (
       <main>
-        <h1>Login to Continue</h1>
+        <h1 className="status-line">Log in with GitHub to see your todos.</h1>
         <div className="auth-actions">
           <button className="btn btn-accent" onClick={login}>
             Login

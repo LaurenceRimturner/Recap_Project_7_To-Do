@@ -70,6 +70,19 @@ h1 {
   animation: blink 1s steps(1) infinite;
 }
 
+/* Login hint is a yellow h1: black, larger type and no blinking cursor, so it stays readable */
+h1.status-line {
+  display: block;
+  color: var(--ui-bg);
+  font-size: 1rem;
+  letter-spacing: 0.15em;
+  line-height: 1.5;
+}
+
+h1.status-line::after {
+  content: none;
+}
+
 @keyframes blink {
   50% {
     opacity: 0;

@@ -9,4 +9,5 @@ export type Todo = {
 export type NewTodo = {
   title: string;
   done: boolean;
+  owner: string
 };

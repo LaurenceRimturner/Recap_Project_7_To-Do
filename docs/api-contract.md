@@ -25,6 +25,9 @@ A response contains exactly these three fields: no `_id` and no `__v`.
 - `POST` creates a todo with `done: false`. The title is trimmed. A missing or empty title gives 400.
 - `PUT` replaces `title` and `done`. Always send both, also when you only change one of them.
 - A body that is not valid JSON gives 400. An `id` that is not a valid ObjectId gives 404.
+- All `/api/todos` routes need a login (the Better Auth session cookie). Without a login the answer is 401 `{ "error": "Not logged in" }`.
+- Every todo has an owner, the logged-in user. A user only sees and changes their own todos. The owner comes from the session, never from the body, and it is not part of the response.
+- The todo of another user answers 404 `{ "error": "Todo not found" }`, the same as an unknown id, so nobody can find out which ids exist.
 - All errors look like `{ "error": "<message>" }`. An unexpected error gives 500 `{ "error": "Internal server error" }` without details.
 
 ## Examples

@@ -10,6 +10,7 @@ import type { NewTodo, Todo } from "../types";
 export const todoSchema = new Schema<NewTodo>({
   title: { type: String, required: true, trim: true },
   done: { type: Boolean, default: false },
+  owner: { type: String, required: true },
 });
 
 export const todoModel = model("todos", todoSchema);
